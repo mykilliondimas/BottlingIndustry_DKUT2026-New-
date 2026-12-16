@@ -6,7 +6,7 @@ This guide describes the checked-in Unity project, its authored code, the third-
 
 - **Unity Editor:** 6000.6.10f1 (see `ProjectSettings/ProjectVersion.txt`).
 - **Primary scene:** `Assets/Scenes/SampleScene.unity` — production-line digital twin, realvirtual controller and components, PLC signals, HMI screen, connector equipment, and XR/desktop interactions.
-- **Additional scene:** `Assets/Scenes/BasicScene.unity` — basic/template scene.
+- **Scenes:** `Assets/Scenes/SampleScene.unity` is the checked-in production scene and the only scene currently configured in Build Settings.
 - **Project-owned runtime scripts:** `Assets/Script/`, `Assets/Scripts/`, and `Assets/BlenderPneumaticControlElements/Scripts/`.
 - **Project editor/build scripts:** `Assets/Editor/`.
 - **Industrial models:** Blender source files, imported model assets, materials, and prefabs under `Assets/BlenderPneumaticControlElements/` and the root `Assets/`.
@@ -82,7 +82,7 @@ PLC-connected operation requires the separately installed/configured Siemens PLC
 
 ### HMI and XR interaction
 
-`WinCCScreenReceiver` consumes incoming screen frames, displays them on the scene surface, maps desktop pointer coordinates to the screen, and forwards press/release behavior. Its XR select handlers and public XR press methods support pointer interaction with the HMI from a headset. Connector and placeable-object scripts independently support desktop and XR interactions; XR support is resolved through the configured XR Interaction Toolkit and XR Hands packages.
+`WinCCScreenReceiver` consumes incoming screen frames, displays them on the scene surface, maps desktop pointer coordinates to the screen, and forwards press/release behavior. In XR it raycasts both tracked controllers against the generated screen collider and maps trigger-down/up to WinCC presses; the XRI select handlers remain an additional interaction path. On Windows, forwarded clicks require a running, discoverable WinCC Runtime window. Connector and placeable-object scripts independently support desktop and XR interactions.
 
 ## Project-owned code catalog
 
@@ -94,7 +94,7 @@ The following files are the project-specific application layer. The vendor packa
 |---|---|---|
 | `UnityPLCConnectBridge.cs` — `UnityPLCConnectBridge` | Windows PLCSimUnity process, instance discovery/selection, shared-memory lifecycle, PLC byte/bit/float I/O, and tag mappings. | `BeginSimulation()` starts the connection path; `TryRestartServiceForInstance(...)` selects/reconnects; `GetAvailableInstanceNames()` / `RefreshAvailableInstanceNames()` discover instances; `ReadOutputBit/Byte/Float(...)` reads PLC outputs; `WriteInputBit/Byte/Float(...)` writes PLC inputs; `OnDisable()` / `OnDestroy()` / `OnApplicationQuit()` clean up owned resources. |
 | `RealVirtualPLCSimAdapter.cs` — `RealVirtualPLCSimAdapter` | Maps the bridge's PLC buffers to realvirtual boolean/float signals. | `Awake()` / `Start()` resolve references and mapping state; `FixedUpdate()` transfers configured input/output values. Nested mapping records describe Boolean output, float output, and Boolean input mappings. |
-| `WinCCScreenReceiver.cs` — `WinCCScreenReceiver` | HMI image display, shared-memory frame acquisition, desktop pointer mapping, Windows click-through/input forwarding, and XR screen interaction. | `Start()` / `ConfigureScreenSurface()` set up the target; `ConnectSharedMemory()` / `DisconnectSharedMemory()` manage the frame channel; `Update()` processes frames and pointers; `TryGetScreenHit(...)` / `TryWorldPointToNormalized(...)` map interaction coordinates; `OnXrPressDown(...)` / `OnXrPressUp()` expose XR press/release. |
+| `WinCCScreenReceiver.cs` — `WinCCScreenReceiver` | HMI image display, shared-memory frame acquisition, desktop pointer mapping, Windows click-through/input forwarding, and XR screen interaction. | `ConfigureScreenSurface()` creates the screen collider; `HandleXrControllerInput()` raycasts both XR controllers and forwards trigger press/release; `TryGetScreenHit(...)` / `TryWorldPointToNormalized(...)` map desktop coordinates; `OnXrPressDown(...)` / `OnXrPressUp()` expose XR press/release. |
 | `StartupCheckScreen.cs` — `StartupCheckScreen` | Creates and refreshes the in-scene readiness panel and starts the simulation after checks. | `Update()` refreshes checks; `UpdateCheckUI(...)` renders each check; `OnStartClicked()` handles start; `FreezeSimulation(...)` controls startup pause. |
 | `ConnectorEndpoint.cs` — `ConnectorEndpoint` | Industrial plug/receptacle endpoint, desktop/XR selection, compatibility validation, connection, disconnection, and feedback. | `CanConnectTo(...)` checks standard/keying/gender/occupancy; `TryConnectTo(...)` performs a validated connection; `Disconnect()` removes it; `HandleSelection()` routes desktop/XR selection. |
 | `DynamicCableAssembly.cs` — `DynamicCableAssembly` | Deploys a cable from its rack, returns it, draws the cable path, and evaluates circuit connectivity. | `DeployFromRack()`, `ReturnToRack(...)`, `DrawCatenaryCurve(...)`, `EvaluateCircuitState()`. |
@@ -105,7 +105,7 @@ The following files are the project-specific application layer. The vendor packa
 
 | File / main type | Responsibility | Important methods and behavior |
 |---|---|---|
-| `DesktopSceneNavigation.cs` — `DesktopSceneNavigation` | Desktop camera navigation, scene reset, keyboard/mouse handling, fullscreen/help/settings overlays, saved settings, and recommended-profile application. | `HandleInput(...)`, `ResetView()`, `ResetSceneObjects()`, `ApplyRecommendedProfile(...)`, `SaveSettings()` / `LoadSettings()`, `IsPointerOverToolbarAt(...)`. |
+| `DesktopSceneNavigation.cs` — `DesktopSceneNavigation` | Desktop camera navigation, XR/Desktop mode toggle, camera and placeable-object reset, keyboard/mouse handling, overlays, saved settings, and recommended-profile application. | `ToggleXrMode()` switches XR subsystems; `CaptureInitialCameraPose()` / `RestoreInitialCameraPose()` preserve the desktop view; `ResetView()` / `ResetSceneObjects()` reset the camera and movable objects. |
 | `HomeDashboardView.cs` — `HomeDashboardView` | Dashboard visibility, progress/KPI display, level rows, and PLC connection popup. | `ToggleDashboard()`, `SetDashboardOpen(...)`, `OnGUI()` and its draw helpers, `RefreshPlcInstanceChoices()`. |
 | `InstanceProgressTracker.cs` — `InstanceProgressTracker` | Singleton session/level progress service and persistent save data. `LevelDefinition`, `LevelProgressRecord`, and `InstanceSaveData` are its data models. | `GetLevel(...)`, `AdvanceStep(...)`, `AdvanceCurrentLevelStep(...)`, `CompleteLevel(...)`, `RecordMistake(...)`, `SelectActiveLevel(...)`, `ResetProgress()`, `SaveProgress()`, `FormatDuration(...)`. |
 | `ScenePlacementManager.cs` — `ScenePlacementManager` | Finds scene placeable objects and coordinates restoring their initial positions. | `PrepareBottleObjects()`, `RefreshPlaceableObjects()`, `ResetPlaceableObjects()`; a loaded-scene callback supports scene initialization. |
@@ -124,8 +124,9 @@ The following files are the project-specific application layer. The vendor packa
 | File / main type | Responsibility |
 |---|---|
 | `ConnectorMetadataImporter.cs` — `ConnectorMetadataImporter` (`AssetPostprocessor`) | Imports Blender/industrial connector metadata into Unity assets during asset processing. |
+| `ControlPanelUrpMaterialSetup.cs` — `ControlPanelUrpMaterialSetup` | Adds a Tools command to generate URP control-panel materials and update external materials for the S7-1500 panel FBX. |
 | `CopyUnityPLCConnectOnBuild.cs` — `CopyUnityPLCConnectOnBuild` (`IPostprocessBuildWithReport`) | Copies the required PLCSimUnity runtime files into a Windows player build after Unity builds it; checks whether files need copying. |
-| `CreateWindowsReleaseZip.cs` — `CreateWindowsReleaseZip` | Adds the **Build > Package Windows Release ZIP** editor command; builds/packages the Windows player and required release content. `BuildAndPackageWindowsRelease()` is the menu entry implementation. |
+| `CreateWindowsReleaseZip.cs` — `CreateWindowsReleaseZip` | Adds the **Build > Package Windows Release ZIP** editor command; configures the Windows application icon and packages the player, manual, icon image, and `Project2` content. `BuildAndPackageWindowsRelease()` is the menu entry implementation. |
 
 ## Unity template and imported sample code
 

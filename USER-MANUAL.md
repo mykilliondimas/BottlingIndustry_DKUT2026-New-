@@ -46,6 +46,8 @@ If the helper cannot access shared memory, run the app and PLCSimUnity at the sa
 | Close settings / return from fullscreen | Esc |
 | Switch between desktop and VR camera modes | On-screen mode button or F8; in VR, press X on the left controller |
 
+To operate the WinCC screen in VR, point either controller at the 3D HMI display and squeeze its trigger; releasing the trigger releases the press. On Windows, WinCC Runtime must be running and its window available for input forwarding.
+
 To connect components, click a connector endpoint, then click the compatible endpoint. The connector snaps into place; clicking either end of a connected pair disconnects it. In VR, select one endpoint and then select the compatible endpoint. The app checks connector standard, keying, gender, and occupancy before connecting; incompatible attempts display feedback. Selecting a cable connector deploys its cable from the rack.
 
 In VR, fallen bottles show a **PICK UP BOTTLE** prompt above them; select that prompt or grab the bottle to turn it upright. The desktop **Reset Scene** button restores movable objects and all production-line bottles to their starting positions, then resets the desktop camera; **R** resets only the camera.
