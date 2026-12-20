@@ -79,11 +79,16 @@ public class DesktopSceneNavigation : MonoBehaviour
     private const string PrefPrefix = "DesktopSceneNav_";
 
     private Camera sceneCamera;
+    private Camera initialCamera;
     private Transform cameraRigRoot;
     private Vector3 cameraLocalPositionInRig;
     private Quaternion cameraLocalRotationInRig;
     private Vector3 initialPosition;
     private Quaternion initialRotation;
+    private Vector3 initialCameraLocalPosition;
+    private Quaternion initialCameraLocalRotation;
+    private Vector3 initialRigPosition;
+    private Quaternion initialRigRotation;
 
     private Vector3 targetPivot;
     private Vector3 currentPivot;
@@ -150,6 +155,7 @@ public class DesktopSceneNavigation : MonoBehaviour
     private void Awake()
     {
         CacheInspectorDefaults();
+        CaptureInitialCameraPose();
 
         if (persistSettings)
             LoadSettings();
@@ -173,12 +179,14 @@ public class DesktopSceneNavigation : MonoBehaviour
 
     private void Start()
     {
-        sceneCamera = Camera.main;
         if (sceneCamera == null)
-            sceneCamera = FindAnyObjectByType<Camera>();
+            sceneCamera = Camera.main != null ? Camera.main : FindAnyObjectByType<Camera>();
 
         if (sceneCamera != null)
         {
+            if (initialCamera != sceneCamera)
+                CaptureInitialCameraPose();
+
             defaultFieldOfView = sceneCamera.fieldOfView;
             if (persistSettings && PlayerPrefs.HasKey(PrefPrefix + "FieldOfView"))
                 fieldOfView = Mathf.Clamp(PlayerPrefs.GetFloat(PrefPrefix + "FieldOfView", defaultFieldOfView), 30f, 90f);
@@ -186,15 +194,45 @@ public class DesktopSceneNavigation : MonoBehaviour
                 fieldOfView = defaultFieldOfView;
 
             sceneCamera.fieldOfView = fieldOfView;
-            cameraRigRoot = sceneCamera.transform.root != sceneCamera.transform
-                ? sceneCamera.transform.root
-                : null;
-            if (cameraRigRoot != null)
-            {
-                cameraLocalPositionInRig = cameraRigRoot.InverseTransformPoint(sceneCamera.transform.position);
-                cameraLocalRotationInRig = Quaternion.Inverse(cameraRigRoot.rotation) * sceneCamera.transform.rotation;
-            }
         }
+    }
+
+    private void CaptureInitialCameraPose()
+    {
+        sceneCamera = Camera.main != null ? Camera.main : FindAnyObjectByType<Camera>();
+        initialCamera = sceneCamera;
+        if (sceneCamera == null)
+            return;
+
+        Transform cameraTransform = sceneCamera.transform;
+        cameraRigRoot = cameraTransform.root != cameraTransform ? cameraTransform.root : null;
+        initialPosition = cameraTransform.position;
+        initialRotation = cameraTransform.rotation;
+        initialCameraLocalPosition = cameraTransform.localPosition;
+        initialCameraLocalRotation = cameraTransform.localRotation;
+        if (cameraRigRoot != null)
+        {
+            initialRigPosition = cameraRigRoot.position;
+            initialRigRotation = cameraRigRoot.rotation;
+            cameraLocalPositionInRig = cameraRigRoot.InverseTransformPoint(cameraTransform.position);
+            cameraLocalRotationInRig = Quaternion.Inverse(cameraRigRoot.rotation) * cameraTransform.rotation;
+        }
+    }
+
+    private void RestoreInitialCameraPose()
+    {
+        if (sceneCamera == null)
+            return;
+
+        if (cameraRigRoot == null)
+        {
+            sceneCamera.transform.SetPositionAndRotation(initialPosition, initialRotation);
+            return;
+        }
+
+        cameraRigRoot.SetPositionAndRotation(initialRigPosition, initialRigRotation);
+        sceneCamera.transform.localPosition = initialCameraLocalPosition;
+        sceneCamera.transform.localRotation = initialCameraLocalRotation;
     }
 
     private void Update()
@@ -413,7 +451,7 @@ public class DesktopSceneNavigation : MonoBehaviour
             showHelp = !showHelp;
 
         float modeLeft = helpLeft + helpWidth + 4f;
-        string modeLabel = XRSettings.isDeviceActive ? "Switch to Desktop (X)" : "Enter VR (F8)";
+        string modeLabel = XRSettings.isDeviceActive ? "Desktop (X)" : "Enter VR (F8)";
         if (GUI.Button(new Rect(modeLeft, margin + 8f, modeWidth, 30f), modeLabel, buttonStyle))
             ToggleXrMode();
 
@@ -1181,6 +1219,9 @@ public class DesktopSceneNavigation : MonoBehaviour
             manager.StopSubsystems();
             orbiting = false;
             panning = false;
+            SetSettingsOpen(false);
+            RestoreInitialCameraPose();
+            initialized = false;
             Debug.Log("[DesktopSceneNavigation] Switched to desktop camera mode.", this);
             return;
         }
@@ -1219,12 +1260,19 @@ public class DesktopSceneNavigation : MonoBehaviour
 
     public void ResetView()
     {
-        targetDistance = Mathf.Clamp(5f, minDistance, maxDistance);
-        targetPivot = initialPosition + (initialRotation * Vector3.forward) * targetDistance;
+        RestoreInitialCameraPose();
+        initialPosition = sceneCamera.transform.position;
+        initialRotation = sceneCamera.transform.rotation;
+        targetDistance = currentDistance = Mathf.Clamp(5f, minDistance, maxDistance);
+        targetPivot = currentPivot = initialPosition + (initialRotation * Vector3.forward) * targetDistance;
 
         Vector3 angles = initialRotation.eulerAngles;
-        targetYaw = angles.y;
-        targetPitch = NormalizeAngle(angles.x);
+        targetYaw = currentYaw = angles.y;
+        targetPitch = currentPitch = NormalizeAngle(angles.x);
+        orbiting = false;
+        panning = false;
+        initialized = true;
+        ApplySmoothTransform();
     }
 
     public void ResetSceneObjects()

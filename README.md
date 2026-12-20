@@ -8,6 +8,10 @@ Download the latest Windows app ZIP from the project's Google Drive distribution
 
 For the Unity project tree, project-owned classes and services, key functions, and the way PLC, HMI, XR, and realvirtual dependencies connect at runtime, see [PROJECT-ARCHITECTURE.md](PROJECT-ARCHITECTURE.md). Player operation remains covered by the [user manual](USER-MANUAL.md).
 
+## realvirtual I/O tag browser
+
+In desktop mode, use **I/O Tags** on the top-left HUD to open a non-modal side panel while keeping the scene visible. Search by tag ID, PLC address, description, scene, or object path; filter PLC inputs and outputs; and copy tag IDs or mapped addresses while connecting components. Each row also shows whether the signal is connected. Use **Rescan** to refresh the loaded-scene signal list or **Export Excel** to save an `.xlsx` workbook under the app's persistent data folder. The dashboard, progress controls, and PLC connection panel remain available separately.
+
 ## Create and distribute a Windows release
 
 1. In Unity Player Settings, set **Version** to a new numeric version greater than the previous build (for example, `1.1.0`). The standalone app's version and ZIP name use this value.

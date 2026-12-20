@@ -6,7 +6,7 @@ using UnityEngine;
 public static class ControlPanelUrpMaterialSetup
 {
     private const string MaterialFolder = "Assets/Materials/ControlPanelURP";
-    private const string FbxAssetPath = "Assets/Models/S7_1500_Conveyor_Panel.fbx";
+    private const string FbxAssetPath = "Assets/BlenderPneumaticControlElements/S7_1500_Conveyor_Panel.fbx";
 
     private struct MatSpec
     {
