@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.XR;
@@ -118,6 +119,41 @@ public class DesktopSceneNavigation : MonoBehaviour
     private int selectedTargetFps = 60;
     private bool capBackgroundFps = true;
     private float fieldOfView = 60f;
+    private AnimationClip industryAnimationClip;
+    private Coroutine industryAnimationPlayback;
+    private readonly System.Collections.Generic.List<IndustryAnimationPoseOffset> industryAnimationPoseOffsets =
+        new System.Collections.Generic.List<IndustryAnimationPoseOffset>();
+    private bool industryAnimationPoseOffsetsInitialized;
+
+    private readonly struct IndustryAnimationPoseOffset
+    {
+        private readonly Transform target;
+        private readonly Vector3 positionOffset;
+        private readonly Quaternion rotationOffset;
+        private readonly Vector3 scaleOffset;
+
+        public IndustryAnimationPoseOffset(Transform target, Vector3 positionOffset,
+            Quaternion rotationOffset, Vector3 scaleOffset)
+        {
+            this.target = target;
+            this.positionOffset = positionOffset;
+            this.rotationOffset = rotationOffset;
+            this.scaleOffset = scaleOffset;
+        }
+
+        public void Apply()
+        {
+            if (target == null)
+                return;
+
+            if (positionOffset.sqrMagnitude > 0.00000001f)
+                target.localPosition += positionOffset;
+            if (Quaternion.Angle(rotationOffset, Quaternion.identity) > 0.01f)
+                target.localRotation = rotationOffset * target.localRotation;
+            if (scaleOffset.sqrMagnitude > 0.00000001f)
+                target.localScale += scaleOffset;
+        }
+    }
 
     // Inspector defaults for "Restore Defaults"
     private float defaultOrbitSensitivity;
@@ -412,7 +448,7 @@ public class DesktopSceneNavigation : MonoBehaviour
         GUI.depth = showSettings ? -30 : -20;
 
         const float margin = 12f;
-        float barWidth = Mathf.Min(600f, Screen.width - margin * 2f);
+        float barWidth = Mathf.Min(680f, Screen.width - margin * 2f);
         const float barHeight = 46f;
         const float iconButtonWidth = 32f;
         float left = Screen.width - barWidth - margin;
@@ -428,29 +464,35 @@ public class DesktopSceneNavigation : MonoBehaviour
         GUI.Label(new Rect(left + 12f, margin + 12f, 88f, 22f), "SCENE VIEW", labelStyle);
 
         float buttonLeft = left + 102f;
-        float availableButtonWidth = barWidth - 112f - (iconButtonWidth * 2f) - 22f;
-        float resetWidth = Mathf.Min(92f, availableButtonWidth * 0.25f);
-        float displayWidth = Mathf.Min(84f, availableButtonWidth * 0.22f);
-        float helpWidth = Mathf.Min(88f, availableButtonWidth * 0.22f);
-        float modeWidth = availableButtonWidth - resetWidth - displayWidth - helpWidth - 12f;
+        float availableButtonWidth = barWidth - 112f - (iconButtonWidth * 2f) - 26f;
+        float runWidth = Mathf.Min(112f, availableButtonWidth * 0.22f);
+        float resetWidth = Mathf.Min(92f, availableButtonWidth * 0.18f);
+        float displayWidth = Mathf.Min(84f, availableButtonWidth * 0.16f);
+        float helpWidth = Mathf.Min(72f, availableButtonWidth * 0.14f);
+        float modeWidth = availableButtonWidth - runWidth - resetWidth - displayWidth - helpWidth - 16f;
 
-        float profileLeft = buttonLeft + resetWidth + displayWidth + helpWidth + modeWidth + 18f;
+        float runLeft = buttonLeft;
+        float resetLeft = runLeft + runWidth + 4f;
+        float displayLeft = resetLeft + resetWidth + 4f;
+        float helpLeft = displayLeft + displayWidth + 4f;
+        float modeLeft = helpLeft + helpWidth + 4f;
+        float profileLeft = modeLeft + modeWidth + 6f;
         float settingsLeft = profileLeft + iconButtonWidth + 4f;
 
-        if (!XRSettings.isDeviceActive && GUI.Button(new Rect(buttonLeft, margin + 8f, resetWidth, 30f), "Reset Scene", buttonStyle))
+        if (!XRSettings.isDeviceActive && GUI.Button(new Rect(runLeft, margin + 8f, runWidth, 30f), "Run Industry", buttonStyle))
+            PlayIndustryAnimation();
+
+        if (!XRSettings.isDeviceActive && GUI.Button(new Rect(resetLeft, margin + 8f, resetWidth, 30f), "Reset Scene", buttonStyle))
             ResetSceneObjects();
 
-        float displayLeft = buttonLeft + resetWidth + 4f;
         if (!XRSettings.isDeviceActive && GUI.Button(new Rect(displayLeft, margin + 8f, displayWidth, 30f),
                 IsFullscreen ? "Windowed" : "Fullscreen", buttonStyle))
             SetFullscreen(!IsFullscreen);
 
-        float helpLeft = displayLeft + displayWidth + 4f;
         if (!XRSettings.isDeviceActive && GUI.Button(new Rect(helpLeft, margin + 8f, helpWidth, 30f),
                 showHelp ? "Hide help" : "Help", buttonStyle))
             showHelp = !showHelp;
 
-        float modeLeft = helpLeft + helpWidth + 4f;
         string modeLabel = XRSettings.isDeviceActive ? "Desktop (X)" : "Enter VR (F8)";
         if (GUI.Button(new Rect(modeLeft, margin + 8f, modeWidth, 30f), modeLabel, buttonStyle))
             ToggleXrMode();
@@ -1277,14 +1319,15 @@ public class DesktopSceneNavigation : MonoBehaviour
 
     public void ResetSceneObjects()
     {
+        StopIndustryAnimationPlayback();
+
         ScenePlacementManager placementManager = FindAnyObjectByType<ScenePlacementManager>();
         if (placementManager == null)
-        {
             Debug.LogWarning("[DesktopSceneNavigation] Scene object reset is unavailable because the placement manager was not created.");
-            return;
-        }
+        else
+            placementManager.ResetPlaceableObjects();
 
-        placementManager.ResetPlaceableObjects();
+        ResetIndustryAnimationToFrameZero();
         ResetView();
     }
 
@@ -1335,6 +1378,145 @@ public class DesktopSceneNavigation : MonoBehaviour
 
         cameraRigRoot.rotation = rotation * Quaternion.Inverse(cameraLocalRotationInRig);
         cameraRigRoot.position = cameraPosition - cameraRigRoot.TransformVector(cameraLocalPositionInRig);
+    }
+
+    private void StopIndustryAnimationPlayback()
+    {
+        if (industryAnimationPlayback == null)
+            return;
+
+        StopCoroutine(industryAnimationPlayback);
+        industryAnimationPlayback = null;
+    }
+
+    private bool TryGetIndustryAnimationRoot(out GameObject industryRoot)
+    {
+        if (industryAnimationClip == null)
+            industryAnimationClip = Resources.Load<AnimationClip>("IndustryAnimation");
+
+        if (industryAnimationClip == null)
+        {
+            Debug.LogError("Industry animation clip was not found at Resources/IndustryAnimation.anim.", this);
+            industryRoot = null;
+            return false;
+        }
+
+        industryRoot = GameObject.Find("ProductionPlantProject");
+        if (industryRoot == null)
+        {
+            Debug.LogError("ProductionPlantProject was not found in the active scene.", this);
+            return false;
+        }
+
+        return true;
+    }
+
+    private void InitializeIndustryAnimationPoseOffsets(GameObject industryRoot)
+    {
+        if (industryAnimationPoseOffsetsInitialized)
+            return;
+
+        Transform[] transforms = industryRoot.GetComponentsInChildren<Transform>(true);
+        Vector3[] originalPositions = new Vector3[transforms.Length];
+        Quaternion[] originalRotations = new Quaternion[transforms.Length];
+        Vector3[] originalScales = new Vector3[transforms.Length];
+
+        for (int i = 0; i < transforms.Length; i++)
+        {
+            originalPositions[i] = transforms[i].localPosition;
+            originalRotations[i] = transforms[i].localRotation;
+            originalScales[i] = transforms[i].localScale;
+        }
+
+        industryAnimationClip.SampleAnimation(industryRoot, 0f);
+        industryAnimationPoseOffsets.Clear();
+
+        for (int i = 0; i < transforms.Length; i++)
+        {
+            Transform target = transforms[i];
+            if (ShouldAlignIndustryAnimationTransform(target, industryRoot.transform))
+            {
+                Vector3 positionOffset = originalPositions[i] - target.localPosition;
+                Quaternion rotationOffset = originalRotations[i] * Quaternion.Inverse(target.localRotation);
+                Vector3 scaleOffset = originalScales[i] - target.localScale;
+
+                if (positionOffset.sqrMagnitude > 0.00000001f ||
+                    Quaternion.Angle(rotationOffset, Quaternion.identity) > 0.01f ||
+                    scaleOffset.sqrMagnitude > 0.00000001f)
+                {
+                    industryAnimationPoseOffsets.Add(new IndustryAnimationPoseOffset(
+                        target, positionOffset, rotationOffset, scaleOffset));
+                }
+            }
+
+            target.localPosition = originalPositions[i];
+            target.localRotation = originalRotations[i];
+            target.localScale = originalScales[i];
+        }
+
+        industryAnimationPoseOffsetsInitialized = true;
+    }
+
+    private static bool ShouldAlignIndustryAnimationTransform(Transform target, Transform industryRoot)
+    {
+        if (target.name == "Industrial_Pallet" ||
+            (target.parent != null && target.parent.name == "CrateWasher" &&
+             target.name.StartsWith("Red_Crate_", StringComparison.Ordinal)))
+            return false;
+
+        for (Transform ancestor = target.parent; ancestor != null && ancestor != industryRoot; ancestor = ancestor.parent)
+        {
+            if (ancestor.name == "PalletedCrates" || ancestor.name == "Sample Bottles")
+                return false;
+        }
+
+        return true;
+    }
+
+    private void ApplyIndustryAnimationPoseOffsets()
+    {
+        foreach (IndustryAnimationPoseOffset poseOffset in industryAnimationPoseOffsets)
+            poseOffset.Apply();
+    }
+
+    private void ResetIndustryAnimationToFrameZero()
+    {
+        if (!TryGetIndustryAnimationRoot(out GameObject industryRoot))
+            return;
+
+        InitializeIndustryAnimationPoseOffsets(industryRoot);
+        industryAnimationClip.SampleAnimation(industryRoot, 0f);
+        ApplyIndustryAnimationPoseOffsets();
+    }
+
+    private void PlayIndustryAnimation()
+    {
+        if (!TryGetIndustryAnimationRoot(out GameObject industryRoot))
+            return;
+
+        InitializeIndustryAnimationPoseOffsets(industryRoot);
+
+        if (industryAnimationPlayback != null)
+            StopCoroutine(industryAnimationPlayback);
+
+        industryAnimationPlayback = StartCoroutine(PlayIndustryAnimationUnscaled(industryRoot));
+    }
+
+    private IEnumerator PlayIndustryAnimationUnscaled(GameObject industryRoot)
+    {
+        float time = 0f;
+        while (industryRoot != null)
+        {
+            industryAnimationClip.SampleAnimation(industryRoot, time);
+            ApplyIndustryAnimationPoseOffsets();
+            time += Time.unscaledDeltaTime;
+            if (time >= industryAnimationClip.length)
+                time = 0f;
+
+            yield return null;
+        }
+
+        industryAnimationPlayback = null;
     }
 
     private static float NormalizeAngle(float angle)

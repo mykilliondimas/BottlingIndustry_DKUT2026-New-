@@ -9,6 +9,8 @@ using System.Threading;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.XR;
+using XRInputDevice = UnityEngine.XR.InputDevice;
+using XRCommonUsages = UnityEngine.XR.CommonUsages;
 #if ENABLE_INPUT_SYSTEM
 using UnityEngine.InputSystem;
 #endif
@@ -119,6 +121,8 @@ public class WinCCScreenReceiver : MonoBehaviour
     // Active press, long-press, and double-click state
     private bool _isHoldingPress;
     private bool _isXrHoldingPress;
+    private bool _xrControllerPressActive;
+    private XRInputDevice _xrControllerPressDevice;
     private bool _isPressRoutineRunning;
     private bool _pendingRelease;
     private float _pressStartTime;

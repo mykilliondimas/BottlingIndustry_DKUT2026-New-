@@ -50,7 +50,8 @@ Unity `.meta` files are asset identity/import metadata; keep them paired with th
 ```text
 Unity scene (SampleScene)
   |-- DesktopSceneNavigation / HomeDashboardView / StartupCheckScreen
-  |      |-- user controls, settings, startup readiness, progress dashboard
+  |      |-- desktop controls, settings, startup readiness, progress dashboard
+  |      |-- Run Industry samples the looping Resources/IndustryAnimation clip on ProductionPlantProject
   |      `-- UnityPLCConnectBridge
   |             |-- locates/starts PLCSimUnity helper on Windows
   |             |-- selects Siemens runtime instance and opens shared memory
@@ -105,7 +106,7 @@ The following files are the project-specific application layer. The vendor packa
 
 | File / main type | Responsibility | Important methods and behavior |
 |---|---|---|
-| `DesktopSceneNavigation.cs` — `DesktopSceneNavigation` | Desktop camera navigation, XR/Desktop mode toggle, camera and placeable-object reset, keyboard/mouse handling, overlays, saved settings, and recommended-profile application. | `ToggleXrMode()` switches XR subsystems; `CaptureInitialCameraPose()` / `RestoreInitialCameraPose()` preserve the desktop view; `ResetView()` / `ResetSceneObjects()` reset the camera and movable objects. |
+| `DesktopSceneNavigation.cs` — `DesktopSceneNavigation` | Desktop camera navigation, XR/Desktop mode toggle, camera and placeable-object reset, keyboard/mouse handling, overlays, saved settings, recommended-profile application, and desktop industry-animation playback. | `ToggleXrMode()` switches XR subsystems; `CaptureInitialCameraPose()` / `RestoreInitialCameraPose()` preserve the desktop view; `ResetView()` / `ResetSceneObjects()` reset the camera and movable objects, with `ResetSceneObjects()` stopping and rewinding the plant animation; `PlayIndustryAnimation()` starts or restarts the looping clip using unscaled time. Stable frame-zero corrections apply only to other tracks that need scene alignment; the sample bottles, washer crates, and pallet/offloading tracks retain their Blender-authored coordinates and endpoints. |
 | `HomeDashboardView.cs` — `HomeDashboardView` | Dashboard visibility, progress/KPI display, level rows, and PLC connection popup. | `ToggleDashboard()`, `SetDashboardOpen(...)`, `OnGUI()` and its draw helpers, `RefreshPlcInstanceChoices()`. |
 | `InstanceProgressTracker.cs` — `InstanceProgressTracker` | Singleton session/level progress service and persistent save data. `LevelDefinition`, `LevelProgressRecord`, and `InstanceSaveData` are its data models. | `GetLevel(...)`, `AdvanceStep(...)`, `AdvanceCurrentLevelStep(...)`, `CompleteLevel(...)`, `RecordMistake(...)`, `SelectActiveLevel(...)`, `ResetProgress()`, `SaveProgress()`, `FormatDuration(...)`. |
 | `ScenePlacementManager.cs` — `ScenePlacementManager` | Finds scene placeable objects and coordinates restoring their initial positions. | `PrepareBottleObjects()`, `RefreshPlaceableObjects()`, `ResetPlaceableObjects()`; a loaded-scene callback supports scene initialization. |
@@ -206,6 +207,7 @@ The XR Interaction Toolkit sample assets under `Assets/Samples/` retain their im
 ## Build and verification notes
 
 - Open the repository root with Unity **6000.6.10f1** so Unity resolves packages and imports assets before compiling.
+- `ProjectSettings/EditorBuildSettings.asset` configures `Assets/Scenes/SampleScene.unity` as the sole enabled player scene. `OpenConfiguredStartupScene` opens that configured scene once per editor session when a bundled sample scene was restored, and leaves dirty scenes untouched.
 - Compile verification covers C# and assembly references; it does not exercise scene startup, XR hardware, HMI frame delivery, PLCSimUnity, Siemens runtime discovery, or PLC connectivity.
 - Test the primary `SampleScene` in Play mode after package/asset import finishes. Check both the Unity Console and `Logs/Editor.log` for current-session failures; old log entries may remain after a fix.
 - PLC-connected runtime requires the external Windows helper and configured Siemens virtual PLC. XR hand tracking requires a compatible active OpenXR runtime/device and enabled project features.

@@ -11366,7 +11366,7 @@ GameObject:
   - component: {fileID: 964836435}
   - component: {fileID: 964836436}
   m_Layer: 0
-  m_Name: Q0_1_Rej_Cyl_Sol_Rev
+  m_Name: Q0_3_Rej_Cyl_Sol_Rev
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -11399,7 +11399,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 0fc4c8bbb8de4364e86efbde2179e19c, type: 3}
   m_Name: 
   m_EditorClassIdentifier: realvirtual.base::realvirtual.PLCOutputBool
-  Name: Q0_1_Rej_Cyl_Sol_Rev
+  Name: Q0_3_Rej_Cyl_Sol_Rev
   Active: 0
   FromTemplate: {fileID: 0}
   realvirtualController: {fileID: 377751547}
@@ -21182,7 +21182,7 @@ GameObject:
   - component: {fileID: 1873340133}
   - component: {fileID: 1873340134}
   m_Layer: 0
-  m_Name: Q0_1_Rej_Cyl_Sol_Fwd
+  m_Name: Q0_2_Rej_Cyl_Sol_Fwd
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -21215,7 +21215,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 0fc4c8bbb8de4364e86efbde2179e19c, type: 3}
   m_Name: 
   m_EditorClassIdentifier: realvirtual.base::realvirtual.PLCOutputBool
-  Name: Q0_1_Rej_Cyl_Sol_Fwd
+  Name: Q0_2_Rej_Cyl_Sol_Fwd
   Active: 0
   FromTemplate: {fileID: 0}
   realvirtualController: {fileID: 377751547}
@@ -21965,6 +21965,12 @@ MonoBehaviour:
   - signal: {fileID: 1358849400}
     byteOffset: 0
     bitIndex: 1
+  - signal: {fileID: 1873340134}
+    byteOffset: 0
+    bitIndex: 2
+  - signal: {fileID: 964836436}
+    byteOffset: 0
+    bitIndex: 2
   plcFloatOutputs: []
   plcBoolInputs:
   - signal: {fileID: 345049830}

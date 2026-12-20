@@ -37,20 +37,23 @@ If the helper cannot access shared memory, run the app and PLCSimUnity at the sa
 | Move around | W/A/S/D or arrow keys |
 | Move vertically | Q down, E up |
 | Move faster | Hold Shift |
+| Play or restart the production-plant animation | **Run Industry** button in the top-right scene toolbar |
 | Upright a fallen bottle | Click **Pick up bottle** above it, or click the bottle |
 | Move an upright bottle | Left-click and drag |
-| Reset movable objects, scene bottles, and camera | **Reset Scene** button |
+| Reset movable objects, scene bottles, camera, and stop/rewind the plant animation | **Reset Scene** button |
 | Reset camera only | R |
 | Toggle fullscreen | F or the **Fullscreen** button |
 | Show or hide help | H or the **Help** button |
 | Close settings / return from fullscreen | Esc |
 | Switch between desktop and VR camera modes | On-screen mode button or F8; in VR, press X on the left controller |
 
+**Run Industry** starts the production-plant animation and loops it continuously; clicking the button again restarts it. This visual animation is separate from PLC-connected operation: connecting to the PLC and running the virtual CPU are still required for PLC-driven simulation.
+
 To operate the WinCC screen in VR, point either controller at the 3D HMI display and squeeze its trigger; releasing the trigger releases the press. On Windows, WinCC Runtime must be running and its window available for input forwarding.
 
 To connect components, click a connector endpoint, then click the compatible endpoint. The connector snaps into place; clicking either end of a connected pair disconnects it. In VR, select one endpoint and then select the compatible endpoint. The app checks connector standard, keying, gender, and occupancy before connecting; incompatible attempts display feedback. Selecting a cable connector deploys its cable from the rack.
 
-In VR, fallen bottles show a **PICK UP BOTTLE** prompt above them; select that prompt or grab the bottle to turn it upright. The desktop **Reset Scene** button restores movable objects and all production-line bottles to their starting positions, then resets the desktop camera; **R** resets only the camera.
+In VR, fallen bottles show a **PICK UP BOTTLE** prompt above them; select that prompt or grab the bottle to turn it upright. The desktop **Reset Scene** button stops the plant animation and returns it to its first frame, restores movable objects and all production-line bottles to their starting positions, then resets the desktop camera; **R** resets only the camera.
 
 Use the top-right **Settings** button to adjust display mode and size, graphics quality, frame rate, and camera controls. Settings are saved on this Windows account. Close the app with its window close button or **Alt+F4**.
 
