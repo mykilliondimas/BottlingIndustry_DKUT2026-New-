@@ -6,7 +6,7 @@ Download the latest Windows app ZIP from the project's Google Drive distribution
 
 ## Project documentation
 
-For the Unity project tree, project-owned classes and services, key functions, and the way PLC, HMI, XR, and realvirtual dependencies connect at runtime, see [PROJECT-ARCHITECTURE.md](PROJECT-ARCHITECTURE.md). Player operation remains covered by the [user manual](USER-MANUAL.md).
+The app opens with a role picker for Student, Educator/SCADA, Professional/MES, Enterprise/ERP, or Developer. Student and Educator route to their monitoring prototype; the other tiers open preview workspaces, not production services or additional permissions. See the [role-tier specification](bottling_app_role_tiers_documentation.md) for the current boundaries. For developer-facing capabilities and validation status, see [CURRENT-STATE.md](CURRENT-STATE.md); for project architecture, see [PROJECT-ARCHITECTURE.md](PROJECT-ARCHITECTURE.md). Player operation is in the [user manual](USER-MANUAL.md).
 
 ## realvirtual I/O tag browser
 

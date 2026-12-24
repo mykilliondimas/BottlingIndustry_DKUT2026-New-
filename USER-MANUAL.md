@@ -18,12 +18,13 @@ Windows may show a SmartScreen warning if the app is not signed with a certifica
 
 The release ZIP includes the app's required PLCSimUnity helper files. Siemens PLCSIM Advanced itself is not included. Install and configure it using its authorized installer and documentation. Redistribution of third-party helper/runtime files must comply with their respective licenses.
 
-## Start a simulation
+## Choose a role and start
 
-1. Start the app. On desktop, open the dashboard's **PLC Connection** button to see helper, shared-memory, and PLC status.
-2. The app starts its bundled `PLCSimUnity.exe` helper in the background. Use **Running instances** in the PLC Connection popup to select an available instance, then choose **Apply instance and reconnect**. If the helper does not expose an instance list, enter the exact instance name manually. The popup also previews the WinCC screen feed and indicates whether live frames are arriving.
-3. Confirm your virtual CPU is powered on and in **RUN**. The app-launched helper's control-center and telemetry windows are hidden; a helper you started separately is not managed or hidden by the app.
-4. For VR, the existing startup panel still checks PLC readiness before starting. Desktop can enter the scene without a PLC connection; PLC-connected operation requires the Siemens service and virtual PLC to be available.
+1. Each launch opens the role picker. Choose **Student** to enter the plant scene and open the student PLC publisher, or **Educator / SCADA** to open the LAN host monitor. Professional/MES, Enterprise/ERP, and Developer open informative workspace previews; their order, recipe, ERP, and application-authoring services are not implemented.
+2. Student setup: enter the educator host address/token if joining a lab session, and configure PLC output tag mappings from the verified TIA tag table. On desktop, the **PLC Connection** dashboard control shows helper, shared-memory, and PLC status. The app starts its bundled `PLCSimUnity.exe` helper in the background.
+3. Use **Running instances** in the PLC Connection popup to select an available instance, then choose **Apply instance and reconnect**. If the helper does not expose an instance list, enter the exact instance name manually. The popup previews the WinCC screen feed and indicates whether live frames are arriving.
+4. Confirm your virtual CPU is powered on and in **RUN**. The app-launched helper's control-center and telemetry windows are hidden; a helper you started separately is not managed or hidden by the app. Desktop can enter the scene without a PLC connection; PLC-connected operation requires the Siemens service and virtual PLC to be available.
+5. Use **Change role** in the top-right badge to stop the active student publisher or educator host and return to the role picker. Role selection is navigation only: it is not sign-in and does not enforce role permissions. See [the role-tier specification](bottling_app_role_tiers_documentation.md).
 
 If the helper cannot access shared memory, run the app and PLCSimUnity at the same Windows privilege level. Only try **Run as administrator** for both if normal launch does not work. If an instance cannot be selected, confirm it is running in PLCSIM Advanced and refresh/reopen the PLC Connection popup.
 
@@ -49,6 +50,8 @@ If the helper cannot access shared memory, run the app and PLCSimUnity at the sa
 
 **Run Industry** starts the production-plant animation and loops it continuously; clicking the button again restarts it. This visual animation is separate from PLC-connected operation: connecting to the PLC and running the virtual CPU are still required for PLC-driven simulation.
 
+Click the physical pushbutton caps on the panel model to send their configured PLC input pulse (the sample stop pushbutton sends its pulse for 0.5 seconds). In VR, point a controller at a physical pushbutton and squeeze the trigger. These model buttons are separate from the WinCC screen; the virtual PLC must be connected and the button's input tag must be configured for PLC logic to respond.
+
 To operate the WinCC screen in VR, point either controller at the 3D HMI display and squeeze its trigger; releasing the trigger releases the press. On Windows, WinCC Runtime must be running and its window available for input forwarding.
 
 To connect components, click a connector endpoint, then click the compatible endpoint. The connector snaps into place; clicking either end of a connected pair disconnects it. In VR, select one endpoint and then select the compatible endpoint. The app checks connector standard, keying, gender, and occupancy before connecting; incompatible attempts display feedback. Selecting a cable connector deploys its cable from the rack.
@@ -56,6 +59,17 @@ To connect components, click a connector endpoint, then click the compatible end
 In VR, fallen bottles show a **PICK UP BOTTLE** prompt above them; select that prompt or grab the bottle to turn it upright. The desktop **Reset Scene** button stops the plant animation and returns it to its first frame, restores movable objects and all production-line bottles to their starting positions, then resets the desktop camera; **R** resets only the camera.
 
 Use the top-right **Settings** button to adjust display mode and size, graphics quality, frame rate, and camera controls. Settings are saved on this Windows account. Close the app with its window close button or **Alt+F4**.
+
+## Educator LAN monitoring prototype
+
+This prototype lets an educator monitor student PLC output tags and read-only HMI previews on a trusted local network. It does not remotely execute PLC code, control a student's PLC/HMI, or synchronize student scenes. The educator PC and student PCs must be on the same reachable private LAN; the educator starts the host first, and each student joins that specific host session using its LAN address and session token.
+
+1. **Educator starts and shares the session:** On the educator PC, choose **Educator / SCADA** at startup, then click **Start LAN Host**. Share the displayed session token with the class using a trusted channel. Also share the educator PC's LAN IPv4 address (find it in Windows Settings or `ipconfig`) and the TCP port, **47831** by default. Allow that port through Windows Firewall only on the private lab network. Keep the host panel open to see the token; the session token changes when a new host session starts.
+2. **Students join the same session:** On each student PC, choose **Student** at startup. In **Student Session Publisher**, enter the educator's LAN address, port, shared session token, a unique student ID, and a display name; click **Join / Send Monitoring**. Do not enter `127.0.0.1` unless the host and student are the same computer. A host connection failure usually means the address/token/port is wrong, the host has not started, or Windows Firewall/network isolation is blocking TCP 47831.
+3. **Configure verified PLC tags:** On each student PC, configure each symbolic tag to the output byte/bit from that student's verified TIA tag table. Configure `HMI_ErrorsActive` and `Machine_Running` specifically; the educator checks these signals to report cleared HMI errors and a running machine. The mapping panel is under **Configure PLC tag mapping**.
+4. **Monitor and submit:** Keep PLCSimUnity connected and the virtual CPU in RUN. The student publisher sends configured tag values and a 640x360 read-only HMI preview about once per second. The educator roster shows the latest connection/status and preview. A PLC boolean must represent whether HMI errors remain active; the preview itself is not analyzed, so a blank error panel does not automatically pass the check. Students can submit their own `.zap*` or `.zip` TIA archive (up to 2 GB); the educator can export a ZIP with session evidence, elapsed time, latest tag values, archive hash, and submitted archive.
+
+Host data is stored under Unity's `Application.persistentDataPath/EducatorMonitoring` folder: SQLite database `educator-monitoring.db`, plus received archives and exports. The app uses Windows' inbox SQLite library. Progress is based on client-reported telemetry and is not tamper-proof evidence. The shared token travels over unencrypted TCP; use only on a trusted, firewalled lab LAN. The host/student choices are monitoring modes only, not application roles or secure sign-in. Professional (MES), Enterprise (ERP), and Developer application tiers—including order management, recipe dispatch, and tier-specific permission enforcement—are specified but not implemented. Verify tag mappings and behavior against the actual TIA project before assessment use. See the [role-tier specification](bottling_app_role_tiers_documentation.md) for per-tier status and target permissions.
 
 ## Get a later release
 

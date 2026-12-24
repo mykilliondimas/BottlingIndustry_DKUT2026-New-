@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.XR;
@@ -59,11 +60,31 @@ public class DesktopSceneNavigation : MonoBehaviour
     [Tooltip("Automatically save and load user settings via PlayerPrefs.")]
     [SerializeField] private bool persistSettings = true;
 
+    private static readonly HashSet<string> ActiveOverlaySources = new HashSet<string>();
+    private static bool legacyExternalOverlayOpen;
+
     /// <summary>True while the translucent settings screen (main or advanced) is open over the scene.</summary>
     public static bool IsSettingsOpen { get; private set; }
 
-    /// <summary>Set to true by external overlays (such as HomeDashboardView) to block camera and 3D HMI input.</summary>
-    public static bool IsExternalOverlayOpen { get; set; }
+    /// <summary>True while any external overlay (Role Picker, Dashboard, Drawers, etc.) blocks camera and 3D HMI input.</summary>
+    public static bool IsExternalOverlayOpen
+    {
+        get => legacyExternalOverlayOpen || ActiveOverlaySources.Count > 0;
+        set => legacyExternalOverlayOpen = value;
+    }
+
+    public static void SetOverlaySource(string sourceId, bool active)
+    {
+        if (string.IsNullOrEmpty(sourceId)) return;
+        if (active) ActiveOverlaySources.Add(sourceId);
+        else ActiveOverlaySources.Remove(sourceId);
+    }
+
+    public static void ClearOverlaySources()
+    {
+        legacyExternalOverlayOpen = false;
+        ActiveOverlaySources.Clear();
+    }
 
     private static bool IsAnyOverlayOpen => IsSettingsOpen || IsExternalOverlayOpen;
 
@@ -103,7 +124,7 @@ public class DesktopSceneNavigation : MonoBehaviour
     private bool initialized;
     private bool orbiting;
     private bool panning;
-    private bool showHelp = true;
+    private bool showHelp = false;
     private bool showSettings;
     private bool showAdvancedSettings;
     private bool settingsDirty;
@@ -121,8 +142,8 @@ public class DesktopSceneNavigation : MonoBehaviour
     private float fieldOfView = 60f;
     private AnimationClip industryAnimationClip;
     private Coroutine industryAnimationPlayback;
-    private readonly System.Collections.Generic.List<IndustryAnimationPoseOffset> industryAnimationPoseOffsets =
-        new System.Collections.Generic.List<IndustryAnimationPoseOffset>();
+    private readonly List<IndustryAnimationPoseOffset> industryAnimationPoseOffsets =
+        new List<IndustryAnimationPoseOffset>();
     private bool industryAnimationPoseOffsetsInitialized;
 
     private readonly struct IndustryAnimationPoseOffset
@@ -172,10 +193,6 @@ public class DesktopSceneNavigation : MonoBehaviour
     private Rect toolbarBounds;
     private static Rect activeToolbarBounds;
 
-    private Texture2D panelTexture;
-    private Texture2D overlayBackdropTexture;
-    private Texture2D modalCardTexture;
-    private Texture2D sectionCardTexture;
     private Texture2D generatedProfileIcon;
     private Texture2D generatedSettingsIcon;
 
@@ -187,6 +204,8 @@ public class DesktopSceneNavigation : MonoBehaviour
     private GUIStyle sectionHeaderStyle;
     private GUIStyle labelStyle;
     private GUIStyle buttonStyle;
+    private GUIStyle toolbarButtonStyle;
+    private GUIStyle iconButtonStyle;
 
     private void Awake()
     {
@@ -211,6 +230,12 @@ public class DesktopSceneNavigation : MonoBehaviour
         Type recommenderType = Type.GetType("SettingsRecommender, Assembly-CSharp") ?? Type.GetType("SettingsRecommender");
         if (recommenderType != null && FindAnyObjectByType(recommenderType) == null)
             gameObject.AddComponent(recommenderType);
+
+        if (FindAnyObjectByType<SessionRoleSelectionView>() == null)
+            gameObject.AddComponent<SessionRoleSelectionView>();
+
+        if (FindAnyObjectByType<SmallConveyorFinishSetup>() == null)
+            gameObject.AddComponent<SmallConveyorFinishSetup>();
     }
 
     private void Start()
@@ -439,16 +464,16 @@ public class DesktopSceneNavigation : MonoBehaviour
 
     private void OnGUI()
     {
-        if (sceneCamera == null)
+        if (sceneCamera == null || (!XRSettings.isDeviceActive && SessionRoleSelectionView.IsChoosingRole))
             return;
 
         InitStyles();
 
-        // Draw toolbar above the Home Dashboard (-10) and Settings overlays (-30) above everything
-        GUI.depth = showSettings ? -30 : -20;
+        // Draw toolbar above drawers (-26) and Settings modal (-35) above everything except Role Picker (-45)
+        GUI.depth = showSettings ? -35 : -26;
 
         const float margin = 12f;
-        float barWidth = Mathf.Min(680f, Screen.width - margin * 2f);
+        float barWidth = Mathf.Min(640f, Screen.width - margin * 2f);
         const float barHeight = 46f;
         const float iconButtonWidth = 32f;
         float left = Screen.width - barWidth - margin;
@@ -461,40 +486,41 @@ public class DesktopSceneNavigation : MonoBehaviour
 
         // Compact top-right toolbar
         GUI.Box(new Rect(left, margin, barWidth, barHeight), GUIContent.none, panelStyle);
-        GUI.Label(new Rect(left + 12f, margin + 12f, 88f, 22f), "SCENE VIEW", labelStyle);
+        GUI.Label(new Rect(left + 12f, margin + 12f, 80f, 22f), "SCENE VIEW", sectionHeaderStyle);
 
-        float buttonLeft = left + 102f;
-        float availableButtonWidth = barWidth - 112f - (iconButtonWidth * 2f) - 26f;
-        float runWidth = Mathf.Min(112f, availableButtonWidth * 0.22f);
-        float resetWidth = Mathf.Min(92f, availableButtonWidth * 0.18f);
-        float displayWidth = Mathf.Min(84f, availableButtonWidth * 0.16f);
-        float helpWidth = Mathf.Min(72f, availableButtonWidth * 0.14f);
-        float modeWidth = availableButtonWidth - runWidth - resetWidth - displayWidth - helpWidth - 16f;
+        float settingsLeft = left + barWidth - 10f - iconButtonWidth;
+        float profileLeft = settingsLeft - 4f - iconButtonWidth;
+        float buttonLeft = left + 94f;
+        float availableButtonWidth = Mathf.Max(200f, profileLeft - 6f - buttonLeft - 16f);
+
+        float runWidth = availableButtonWidth * 0.215f;
+        float resetWidth = availableButtonWidth * 0.205f;
+        float displayWidth = availableButtonWidth * 0.185f;
+        float helpWidth = availableButtonWidth * 0.175f;
+        float modeWidth = availableButtonWidth - runWidth - resetWidth - displayWidth - helpWidth;
 
         float runLeft = buttonLeft;
         float resetLeft = runLeft + runWidth + 4f;
         float displayLeft = resetLeft + resetWidth + 4f;
         float helpLeft = displayLeft + displayWidth + 4f;
         float modeLeft = helpLeft + helpWidth + 4f;
-        float profileLeft = modeLeft + modeWidth + 6f;
-        float settingsLeft = profileLeft + iconButtonWidth + 4f;
 
-        if (!XRSettings.isDeviceActive && GUI.Button(new Rect(runLeft, margin + 8f, runWidth, 30f), "Run Industry", buttonStyle))
+        if (!XRSettings.isDeviceActive && GUI.Button(new Rect(runLeft, margin + 8f, runWidth, 30f), "Run Industry", toolbarButtonStyle))
             PlayIndustryAnimation();
 
-        if (!XRSettings.isDeviceActive && GUI.Button(new Rect(resetLeft, margin + 8f, resetWidth, 30f), "Reset Scene", buttonStyle))
+        if (!XRSettings.isDeviceActive && GUI.Button(new Rect(resetLeft, margin + 8f, resetWidth, 30f), "Reset Scene", toolbarButtonStyle))
             ResetSceneObjects();
 
         if (!XRSettings.isDeviceActive && GUI.Button(new Rect(displayLeft, margin + 8f, displayWidth, 30f),
-                IsFullscreen ? "Windowed" : "Fullscreen", buttonStyle))
+                IsFullscreen ? "Windowed" : "Fullscreen", toolbarButtonStyle))
             SetFullscreen(!IsFullscreen);
 
         if (!XRSettings.isDeviceActive && GUI.Button(new Rect(helpLeft, margin + 8f, helpWidth, 30f),
-                showHelp ? "Hide help" : "Help", buttonStyle))
+                showHelp ? "Close ?" : "? Controls", toolbarButtonStyle))
             showHelp = !showHelp;
 
         string modeLabel = XRSettings.isDeviceActive ? "Desktop (X)" : "Enter VR (F8)";
-        if (GUI.Button(new Rect(modeLeft, margin + 8f, modeWidth, 30f), modeLabel, buttonStyle))
+        if (GUI.Button(new Rect(modeLeft, margin + 8f, modeWidth, 30f), modeLabel, toolbarButtonStyle))
             ToggleXrMode();
 
         if (XRSettings.isDeviceActive)
@@ -504,9 +530,9 @@ public class DesktopSceneNavigation : MonoBehaviour
         Texture2D pIcon = profileIcon != null ? profileIcon : generatedProfileIcon;
         GUIContent profileContent = pIcon != null
             ? new GUIContent(pIcon, "Profile & Home Dashboard")
-            : new GUIContent("👤", "Profile & Home Dashboard");
+            : new GUIContent("P", "Profile & Home Dashboard");
 
-        if (GUI.Button(new Rect(profileLeft, margin + 8f, iconButtonWidth, 30f), profileContent, buttonStyle))
+        if (GUI.Button(new Rect(profileLeft, margin + 8f, iconButtonWidth, 30f), profileContent, iconButtonStyle))
         {
             if (showSettings)
                 SetSettingsOpen(false);
@@ -517,20 +543,20 @@ public class DesktopSceneNavigation : MonoBehaviour
         Texture2D sIcon = settingsIcon != null ? settingsIcon : generatedSettingsIcon;
         GUIContent gearContent = sIcon != null
             ? new GUIContent(sIcon, "Settings")
-            : new GUIContent("⚙", "Settings");
+            : new GUIContent("S", "Settings");
 
-        if (GUI.Button(new Rect(settingsLeft, margin + 8f, iconButtonWidth, 30f), gearContent, buttonStyle))
+        if (GUI.Button(new Rect(settingsLeft, margin + 8f, iconButtonWidth, 30f), gearContent, iconButtonStyle))
             SetSettingsOpen(!showSettings);
 
         if (showHelpBox)
         {
-            GUI.Box(new Rect(left, margin + barHeight + 4f, barWidth, 122f), GUIContent.none, panelStyle);
-            GUILayout.BeginArea(new Rect(left + 12f, margin + barHeight + 10f, barWidth - 24f, 112f));
-            GUILayout.Label("Navigate the machine scene", labelStyle);
-            GUILayout.Label("Right-drag: orbit     Middle-drag: pan", labelStyle);
-            GUILayout.Label("Scroll: zoom     WASD / arrows: move", labelStyle);
-            GUILayout.Label("Q / E: down / up     Shift: move faster", labelStyle);
-            GUILayout.Label("R: reset view     F: fullscreen     Esc: windowed", labelStyle);
+            GUI.Box(new Rect(left, margin + barHeight + 6f, barWidth, 120f), GUIContent.none, panelStyle);
+            GUILayout.BeginArea(new Rect(left + 14f, margin + barHeight + 14f, barWidth - 28f, 106f));
+            GUILayout.Label("SCENE NAVIGATION CONTROLS", sectionHeaderStyle);
+            GUILayout.Space(4f);
+            GUILayout.Label("Right-drag: orbit     ·     Middle-drag: pan     ·     Scroll: zoom", labelStyle);
+            GUILayout.Label("WASD / Arrows: move     ·     Q / E: down / up     ·     Shift: sprint", labelStyle);
+            GUILayout.Label("R: reset view     ·     F: fullscreen     ·     H: toggle help     ·     Esc: windowed", labelStyle);
             GUILayout.EndArea();
         }
 
@@ -545,7 +571,6 @@ public class DesktopSceneNavigation : MonoBehaviour
 
     private void DrawSettingsOverlay()
     {
-        // Translucent backdrop dimming the 3D scene behind the settings modal
         GUI.Box(new Rect(0f, 0f, Screen.width, Screen.height), GUIContent.none, backdropStyle);
 
         float modalWidth = Mathf.Min(580f, Screen.width - 40f);
@@ -553,13 +578,15 @@ public class DesktopSceneNavigation : MonoBehaviour
         float modalLeft = (Screen.width - modalWidth) * 0.5f;
         float modalTop = (Screen.height - modalHeight) * 0.5f;
 
-        GUI.Box(new Rect(modalLeft, modalTop, modalWidth, modalHeight), GUIContent.none, modalStyle);
+        Rect modalRect = new Rect(modalLeft, modalTop, modalWidth, modalHeight);
+        GUI.Box(modalRect, GUIContent.none, modalStyle);
+        IndustrialUiTheme.DrawAccentStrip(modalRect, IndustrialUiTheme.AccentStudent, 3f);
 
         GUILayout.BeginArea(new Rect(modalLeft + 20f, modalTop + 16f, modalWidth - 40f, modalHeight - 32f));
 
         // Modal Header
         GUILayout.BeginHorizontal();
-        GUILayout.Label("APPLICATION SETTINGS", headerStyle);
+        GUILayout.Label("Application Settings", headerStyle);
         GUILayout.FlexibleSpace();
         if (GUILayout.Button("✕", buttonStyle, GUILayout.Width(32f), GUILayout.Height(28f)))
             SetSettingsOpen(false);
@@ -572,13 +599,13 @@ public class DesktopSceneNavigation : MonoBehaviour
         // --- 1. Smart Recommendation ---
         if (OnDrawCustomSettings != null)
         {
-            BeginSettingsSection("Smart Recommendation");
+            BeginSettingsSection("SMART RECOMMENDATION");
             OnDrawCustomSettings.Invoke();
             EndSettingsSection();
         }
 
         // --- 2. Graphics & Audio ---
-        BeginSettingsSection("Graphics & Audio");
+        BeginSettingsSection("GRAPHICS & AUDIO");
 
         string[] qualityNames = QualitySettings.names;
         if (qualityNames != null && qualityNames.Length > 0)
@@ -610,7 +637,7 @@ public class DesktopSceneNavigation : MonoBehaviour
         EndSettingsSection();
 
         // --- 3. Camera Controls ---
-        BeginSettingsSection("Camera Controls");
+        BeginSettingsSection("CAMERA CONTROLS");
 
         float newFov = DrawSliderRow("Field of View", fieldOfView, 30f, 90f, "F0", "°");
         if (!Mathf.Approximately(newFov, fieldOfView))
@@ -654,7 +681,7 @@ public class DesktopSceneNavigation : MonoBehaviour
 
         GUILayout.FlexibleSpace();
 
-        if (GUILayout.Button("Done", buttonStyle, GUILayout.Width(100f), GUILayout.Height(32f)))
+        if (GUILayout.Button("Done", IndustrialUiTheme.PrimaryButton, GUILayout.Width(100f), GUILayout.Height(32f)))
             SetSettingsOpen(false);
         GUILayout.EndHorizontal();
 
@@ -663,7 +690,6 @@ public class DesktopSceneNavigation : MonoBehaviour
 
     private void DrawAdvancedSettingsOverlay()
     {
-        // Translucent backdrop dimming the 3D scene behind the advanced settings panel
         GUI.Box(new Rect(0f, 0f, Screen.width, Screen.height), GUIContent.none, backdropStyle);
 
         float modalWidth = Mathf.Min(600f, Screen.width - 40f);
@@ -671,7 +697,9 @@ public class DesktopSceneNavigation : MonoBehaviour
         float modalLeft = (Screen.width - modalWidth) * 0.5f;
         float modalTop = (Screen.height - modalHeight) * 0.5f;
 
-        GUI.Box(new Rect(modalLeft, modalTop, modalWidth, modalHeight), GUIContent.none, modalStyle);
+        Rect modalRect = new Rect(modalLeft, modalTop, modalWidth, modalHeight);
+        GUI.Box(modalRect, GUIContent.none, modalStyle);
+        IndustrialUiTheme.DrawAccentStrip(modalRect, IndustrialUiTheme.AccentStudent, 3f);
 
         GUILayout.BeginArea(new Rect(modalLeft + 20f, modalTop + 16f, modalWidth - 40f, modalHeight - 32f));
 
@@ -680,7 +708,7 @@ public class DesktopSceneNavigation : MonoBehaviour
         if (GUILayout.Button("← Back", buttonStyle, GUILayout.Width(72f), GUILayout.Height(28f)))
             showAdvancedSettings = false;
         GUILayout.Space(10f);
-        GUILayout.Label("ADVANCED SETTINGS", headerStyle);
+        GUILayout.Label("Advanced Settings", headerStyle);
         GUILayout.FlexibleSpace();
         if (GUILayout.Button("✕", buttonStyle, GUILayout.Width(32f), GUILayout.Height(28f)))
             SetSettingsOpen(false);
@@ -691,7 +719,7 @@ public class DesktopSceneNavigation : MonoBehaviour
         advancedScrollPosition = GUILayout.BeginScrollView(advancedScrollPosition);
 
         // --- 1. Performance & Frame Rate ---
-        BeginSettingsSection("Performance & Frame Rate");
+        BeginSettingsSection("PERFORMANCE & FRAME RATE");
 
         GUILayout.BeginHorizontal();
         GUILayout.Label("VSync", labelStyle, GUILayout.Width(165f));
@@ -738,7 +766,7 @@ public class DesktopSceneNavigation : MonoBehaviour
         EndSettingsSection();
 
         // --- 2. Rendering & Shadows ---
-        BeginSettingsSection("Rendering & Shadows");
+        BeginSettingsSection("RENDERING & SHADOWS");
 
         GUILayout.BeginHorizontal();
         GUILayout.Label("Anti-Aliasing (MSAA)", labelStyle, GUILayout.Width(165f));
@@ -767,7 +795,7 @@ public class DesktopSceneNavigation : MonoBehaviour
         EndSettingsSection();
 
         // --- 3. Navigation & Input Tuning ---
-        BeginSettingsSection("Navigation & Input Tuning");
+        BeginSettingsSection("NAVIGATION & INPUT TUNING");
 
         smoothTime = DrawTrackedSliderRow("Camera Smoothing", smoothTime, 2f, 30f, "F0");
         keyboardMoveSpeed = DrawTrackedSliderRow("Keyboard Move Speed", keyboardMoveSpeed, 1f, 20f, "F1");
@@ -802,7 +830,7 @@ public class DesktopSceneNavigation : MonoBehaviour
 
         GUILayout.FlexibleSpace();
 
-        if (GUILayout.Button("Done", buttonStyle, GUILayout.Width(100f), GUILayout.Height(32f)))
+        if (GUILayout.Button("Done", IndustrialUiTheme.PrimaryButton, GUILayout.Width(100f), GUILayout.Height(32f)))
             SetSettingsOpen(false);
         GUILayout.EndHorizontal();
 
@@ -1072,12 +1100,8 @@ public class DesktopSceneNavigation : MonoBehaviour
 
     private void InitStyles()
     {
+        IndustrialUiTheme.EnsureInitialized();
         if (panelStyle != null) return;
-
-        panelTexture = CreateSolidTexture("Desktop Navigation Toolbar Background", new Color(0.08f, 0.1f, 0.13f, 0.94f));
-        overlayBackdropTexture = CreateSolidTexture("Settings Translucent Backdrop", new Color(0.03f, 0.05f, 0.08f, 0.62f));
-        modalCardTexture = CreateSolidTexture("Settings Translucent Modal", new Color(0.08f, 0.11f, 0.15f, 0.88f));
-        sectionCardTexture = CreateSolidTexture("Settings Section Card", new Color(0.12f, 0.16f, 0.22f, 0.72f));
 
         if (profileIcon == null && generatedProfileIcon == null)
             generatedProfileIcon = CreateProfileTexture(20);
@@ -1085,47 +1109,24 @@ public class DesktopSceneNavigation : MonoBehaviour
         if (settingsIcon == null && generatedSettingsIcon == null)
             generatedSettingsIcon = CreateGearTexture(20);
 
-        panelStyle = new GUIStyle(GUI.skin.box);
-        panelStyle.normal.background = panelTexture;
+        panelStyle = IndustrialUiTheme.TopBar;
+        backdropStyle = IndustrialUiTheme.Backdrop;
+        modalStyle = IndustrialUiTheme.Window;
+        sectionBoxStyle = IndustrialUiTheme.Card;
+        headerStyle = IndustrialUiTheme.Heading;
+        sectionHeaderStyle = IndustrialUiTheme.SectionLabel;
+        labelStyle = IndustrialUiTheme.Body;
 
-        backdropStyle = new GUIStyle(GUI.skin.box);
-        backdropStyle.normal.background = overlayBackdropTexture;
+        buttonStyle = new GUIStyle(IndustrialUiTheme.ButtonNoWrap);
+        buttonStyle.onNormal.background = IndustrialUiTheme.PrimaryButton.normal.background;
+        buttonStyle.onNormal.textColor = Color.white;
+        buttonStyle.onHover.background = IndustrialUiTheme.PrimaryButton.hover.background;
+        buttonStyle.onHover.textColor = Color.white;
+        buttonStyle.onActive.background = IndustrialUiTheme.PrimaryButton.active.background;
+        buttonStyle.onActive.textColor = Color.white;
 
-        modalStyle = new GUIStyle(GUI.skin.box);
-        modalStyle.normal.background = modalCardTexture;
-
-        sectionBoxStyle = new GUIStyle(GUI.skin.box);
-        sectionBoxStyle.normal.background = sectionCardTexture;
-        sectionBoxStyle.padding = new RectOffset(12, 12, 10, 10);
-
-        headerStyle = new GUIStyle(GUI.skin.label);
-        headerStyle.fontSize = 15;
-        headerStyle.fontStyle = FontStyle.Bold;
-        headerStyle.normal.textColor = new Color(0.95f, 0.97f, 1f, 1f);
-
-        sectionHeaderStyle = new GUIStyle(GUI.skin.label);
-        sectionHeaderStyle.fontSize = 13;
-        sectionHeaderStyle.fontStyle = FontStyle.Bold;
-        sectionHeaderStyle.normal.textColor = new Color(0.62f, 0.80f, 0.98f, 1f);
-
-        labelStyle = new GUIStyle(GUI.skin.label);
-        labelStyle.richText = true;
-        labelStyle.fontSize = 12;
-        labelStyle.normal.textColor = new Color(0.92f, 0.94f, 0.96f, 1f);
-
-        buttonStyle = new GUIStyle(GUI.skin.button);
-        buttonStyle.fontSize = 12;
-        buttonStyle.fontStyle = FontStyle.Bold;
-    }
-
-    private static Texture2D CreateSolidTexture(string textureName, Color color)
-    {
-        Texture2D tex = new Texture2D(1, 1);
-        tex.name = textureName;
-        tex.hideFlags = HideFlags.HideAndDontSave;
-        tex.SetPixel(0, 0, color);
-        tex.Apply();
-        return tex;
+        toolbarButtonStyle = new GUIStyle(buttonStyle) { padding = new RectOffset(6, 6, 4, 4) };
+        iconButtonStyle = new GUIStyle(buttonStyle) { padding = new RectOffset(5, 5, 4, 4) };
     }
 
     private static Texture2D CreateProfileTexture(int size)
@@ -1327,7 +1328,6 @@ public class DesktopSceneNavigation : MonoBehaviour
         else
             placementManager.ResetPlaceableObjects();
 
-        ResetIndustryAnimationToFrameZero();
         ResetView();
     }
 
@@ -1535,10 +1535,7 @@ public class DesktopSceneNavigation : MonoBehaviour
         SaveSettings();
         IsSettingsOpen = false;
         showAdvancedSettings = false;
-        if (panelTexture != null) Destroy(panelTexture);
-        if (overlayBackdropTexture != null) Destroy(overlayBackdropTexture);
-        if (modalCardTexture != null) Destroy(modalCardTexture);
-        if (sectionCardTexture != null) Destroy(sectionCardTexture);
+        ClearOverlaySources();
         if (generatedProfileIcon != null) Destroy(generatedProfileIcon);
         if (generatedSettingsIcon != null) Destroy(generatedSettingsIcon);
     }

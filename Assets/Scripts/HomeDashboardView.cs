@@ -57,18 +57,14 @@ public class HomeDashboardView : MonoBehaviour
     public static bool IsTagBrowserPanelOpen { get; private set; }
     public static Rect TagBrowserBounds { get; private set; }
 
-    private Texture2D backdropTex;
     private Texture2D modalDimTex;
-    private Texture2D windowTex;
-    private Texture2D cardTex;
-    private Texture2D progressBgTex;
-    private Texture2D progressFillTex;
     private Texture2D solvedBadgeTex;
     private Texture2D activeBadgeTex;
 
     private GUIStyle backdropStyle;
     private GUIStyle modalDimStyle;
     private GUIStyle windowStyle;
+    private GUIStyle topBarStyle;
     private GUIStyle cardStyle;
     private GUIStyle titleStyle;
     private GUIStyle subtitleStyle;
@@ -79,8 +75,6 @@ public class HomeDashboardView : MonoBehaviour
     private GUIStyle mutedStyle;
     private GUIStyle buttonStyle;
     private GUIStyle primaryButtonStyle;
-    private GUIStyle progressBgStyle;
-    private GUIStyle progressFillStyle;
     private GUIStyle solvedBadgeStyle;
     private GUIStyle activeBadgeStyle;
     private GUIStyle searchFieldStyle;
@@ -100,7 +94,7 @@ public class HomeDashboardView : MonoBehaviour
         if (plcBridge != null)
             selectedPlcInstance = plcBridge.instanceName;
 
-        SetDashboardOpen(openOnLaunch);
+        SetDashboardOpen(openOnLaunch && !SessionRoleSelectionView.IsChoosingRole);
     }
 
     private void OnEnable()
@@ -132,6 +126,9 @@ public class HomeDashboardView : MonoBehaviour
 
     private void Update()
     {
+        if (SessionRoleSelectionView.IsChoosingRole)
+            return;
+
         if (XRSettings.isDeviceActive)
         {
             SetDashboardOpen(false);
@@ -185,7 +182,7 @@ public class HomeDashboardView : MonoBehaviour
         IsDashboardOpen = open;
         if (open)
             CloseTagBrowser();
-        DesktopSceneNavigation.IsExternalOverlayOpen = open;
+        DesktopSceneNavigation.SetOverlaySource("HomeDashboard", open);
         if (!open)
         {
             confirmReset = false;
@@ -195,7 +192,7 @@ public class HomeDashboardView : MonoBehaviour
 
     private void OnGUI()
     {
-        if (XRSettings.isDeviceActive || DesktopSceneNavigation.IsSettingsOpen)
+        if (SessionRoleSelectionView.IsChoosingRole || XRSettings.isDeviceActive || DesktopSceneNavigation.IsSettingsOpen)
             return;
 
         InstanceProgressTracker tracker = InstanceProgressTracker.Instance;
@@ -205,8 +202,8 @@ public class HomeDashboardView : MonoBehaviour
         InitStyles();
         IsTagBrowserSearchFocused = false;
 
-        // Draw above standard scene/PLCSim overlays (depth 0), while keeping top-right toolbar (-20) clickable
-        GUI.depth = -10;
+        // Draw full dashboard above drawers (-32); keep top-left HUD pill and tag browser aligned with top bar (-26)
+        GUI.depth = IsDashboardOpen ? -32 : -26;
 
         if (IsDashboardOpen)
         {
@@ -223,12 +220,13 @@ public class HomeDashboardView : MonoBehaviour
 
     private void DrawTopLeftHudPill(InstanceProgressTracker tracker)
     {
+        bool showProgress = SessionRoleSelectionView.ShouldShowStudentHud;
         const float margin = 12f;
-        float pillWidth = Mathf.Min(574f, Screen.width - margin * 2f);
+        float pillWidth = showProgress ? Mathf.Min(450f, Screen.width - margin * 2f) : 190f;
         const float pillHeight = 46f;
 
-        GUI.Box(new Rect(margin, margin, pillWidth, pillHeight), GUIContent.none, windowStyle);
-        if (GUI.Button(new Rect(margin + 8f, margin + 8f, 84f, 30f), "Dashboard", buttonStyle))
+        GUI.Box(new Rect(margin, margin, pillWidth, pillHeight), GUIContent.none, topBarStyle);
+        if (GUI.Button(new Rect(margin + 8f, margin + 8f, 86f, 30f), "Dashboard", buttonStyle))
         {
             SetDashboardOpen(true);
             return;
@@ -243,19 +241,22 @@ public class HomeDashboardView : MonoBehaviour
                 OpenTagBrowser();
         }
 
-        float textLeft = margin + 192f;
-        float textWidth = pillWidth - 202f;
+        if (!showProgress)
+            return;
+
+        float textLeft = margin + 190f;
+        float textWidth = pillWidth - 200f;
         float pct = tracker.OverallCompletionPercent;
         string summary =
-            $"<b>{pct:F0}%</b> Solved   •   " +
-            $"Levels: <b>{tracker.SolvedLevelsCount}/{tracker.TotalLevelsCount}</b>   •   " +
-            $"Time: <b>{InstanceProgressTracker.FormatDuration(tracker.TotalTimeSpentSeconds)}</b>";
+            $"<b>{pct:F0}%</b>  •  " +
+            $"Lvl <b>{tracker.SolvedLevelsCount}/{tracker.TotalLevelsCount}</b>  •  " +
+            $"<b>{InstanceProgressTracker.FormatDuration(tracker.TotalTimeSpentSeconds)}</b>";
 
         GUI.Label(new Rect(textLeft, margin + 8f, textWidth, 18f), summary, bodyStyle);
         DrawProgressBar(new Rect(textLeft, margin + 30f, textWidth, 7f), pct / 100f);
     }
 
-    private void OpenTagBrowser()
+    public void OpenTagBrowser()
     {
         showTagBrowserPanel = true;
         IsTagBrowserPanelOpen = true;
@@ -267,8 +268,7 @@ public class HomeDashboardView : MonoBehaviour
         showTagBrowserPanel = false;
         IsTagBrowserPanelOpen = false;
         IsTagBrowserSearchFocused = false;
-        if (!IsDashboardOpen)
-            DesktopSceneNavigation.IsExternalOverlayOpen = false;
+        DesktopSceneNavigation.SetOverlaySource("TagBrowser", false);
     }
 
     private void UpdateTagBrowserOverlayState()
@@ -289,44 +289,52 @@ public class HomeDashboardView : MonoBehaviour
         hasPointer = true;
 #endif
 
+        bool showProgress = SessionRoleSelectionView.ShouldShowStudentHud;
+        float hudWidth = showProgress ? Mathf.Min(450f, Screen.width - 24f) : 190f;
         bool overPanel = showTagBrowserPanel && hasPointer && TagBrowserBounds.Contains(pointerPosition);
-        bool overHud = showInPlayHudPill && hasPointer &&
-                       new Rect(0f, 0f, Mathf.Min(600f, Screen.width), 70f).Contains(pointerPosition);
-        DesktopSceneNavigation.IsExternalOverlayOpen = IsDashboardOpen || overPanel || overHud || IsTagBrowserSearchFocused;
+        bool overHud = showInPlayHudPill && !IsDashboardOpen && hasPointer &&
+                       new Rect(12f, 12f, hudWidth, 46f).Contains(pointerPosition);
+
+        DesktopSceneNavigation.SetOverlaySource("HomeDashboard", IsDashboardOpen);
+        DesktopSceneNavigation.SetOverlaySource("TagBrowser", showTagBrowserPanel && (overPanel || IsTagBrowserSearchFocused));
+        DesktopSceneNavigation.SetOverlaySource("TopLeftHud", overHud);
     }
 
     private void DrawTagBrowserPanel()
     {
-        float margin = 16f;
-        float width = Mathf.Min(440f, Screen.width - margin * 2f);
-        float height = Mathf.Min(820f, Screen.height - margin * 2f);
+        float margin = 12f;
+        float top = 66f;
+        float width = Mathf.Min(410f, Screen.width - margin * 2f);
+        float height = Mathf.Max(260f, Screen.height - top - 66f);
         float left = Screen.width - width - margin;
-        float top = Mathf.Max(margin, (Screen.height - height) * 0.5f);
         TagBrowserBounds = new Rect(left, top, width, height);
+
         if (Event.current.type == EventType.MouseDown && !TagBrowserBounds.Contains(Event.current.mousePosition))
         {
             GUI.FocusControl(null);
             IsTagBrowserSearchFocused = false;
         }
-        GUI.Box(TagBrowserBounds, GUIContent.none, windowStyle);
 
-        GUILayout.BeginArea(new Rect(left + 16f, top + 14f, width - 32f, height - 28f));
+        GUI.Box(TagBrowserBounds, GUIContent.none, windowStyle);
+        IndustrialUiTheme.DrawAccentStrip(TagBrowserBounds, IndustrialUiTheme.AccentStudent, 3f);
+
+        GUILayout.BeginArea(new Rect(left + 16f, top + 14f, width - 32f, height - 26f));
         GUILayout.BeginHorizontal();
         GUILayout.BeginVertical();
         GUILayout.Label("REALVIRTUAL I/O", subtitleStyle);
-        GUILayout.Label("Tag browser", titleStyle);
+        GUILayout.Label("Tag Browser", titleStyle);
         GUILayout.EndVertical();
         GUILayout.FlexibleSpace();
-        if (GUILayout.Button("Rescan", buttonStyle, GUILayout.Width(76f), GUILayout.Height(30f)))
+        if (GUILayout.Button("Rescan", buttonStyle, GUILayout.Width(76f), GUILayout.Height(28f)))
             RefreshSceneTags();
-        if (GUILayout.Button("×", buttonStyle, GUILayout.Width(32f), GUILayout.Height(30f)))
+        if (GUILayout.Button("✕", buttonStyle, GUILayout.Width(32f), GUILayout.Height(28f)))
             CloseTagBrowser();
         GUILayout.EndHorizontal();
 
         GUILayout.Space(8f);
         GUILayout.Label("Search tags, addresses, descriptions, scenes, or object paths", mutedStyle);
         GUI.SetNextControlName("TagBrowserSearch");
-        tagSearch = GUILayout.TextField(tagSearch, searchFieldStyle, GUILayout.Height(32f));
+        tagSearch = GUILayout.TextField(tagSearch, searchFieldStyle, GUILayout.Height(30f));
         IsTagBrowserSearchFocused = GUI.GetNameOfFocusedControl() == "TagBrowserSearch";
 
         GUILayout.Space(8f);
@@ -341,7 +349,7 @@ public class HomeDashboardView : MonoBehaviour
         GUILayout.BeginHorizontal();
         GUILayout.Label($"{matchCount} of {sceneTags.Count} signals", sectionHeaderStyle);
         GUILayout.FlexibleSpace();
-        if (GUILayout.Button("Export Excel", primaryButtonStyle, GUILayout.Width(112f), GUILayout.Height(30f)))
+        if (GUILayout.Button("Export Excel", primaryButtonStyle, GUILayout.Width(112f), GUILayout.Height(28f)))
             ExportSceneTags();
         GUILayout.EndHorizontal();
 
@@ -404,7 +412,7 @@ public class HomeDashboardView : MonoBehaviour
         GUILayout.BeginVertical(cardStyle);
         GUILayout.BeginHorizontal();
         GUILayout.Label(tag.Tag, tagTitleStyle, GUILayout.ExpandWidth(true));
-        if (GUILayout.Button("Copy ID", buttonStyle, GUILayout.Width(70f), GUILayout.Height(26f)))
+        if (GUILayout.Button("Copy ID", buttonStyle, GUILayout.Width(70f), GUILayout.Height(24f)))
             CopyTagValue(tag.Tag, "tag ID");
         GUILayout.EndHorizontal();
         GUILayout.Label($"{tag.Direction}  ·  {tag.DataType}  ·  {(tag.IsConnected ? "Connected" : "Unconnected")}", tagMetadataStyle);
@@ -412,7 +420,7 @@ public class HomeDashboardView : MonoBehaviour
         GUILayout.Label("PLC Address: " + (string.IsNullOrWhiteSpace(tag.Address) ? "Not mapped" : tag.Address), tagMetadataStyle);
         bool wasGuiEnabled = GUI.enabled;
         GUI.enabled = wasGuiEnabled && !string.IsNullOrWhiteSpace(tag.Address);
-        if (GUILayout.Button("Copy", buttonStyle, GUILayout.Width(54f), GUILayout.Height(24f)))
+        if (GUILayout.Button("Copy", buttonStyle, GUILayout.Width(54f), GUILayout.Height(22f)))
             CopyTagValue(tag.Address, "PLC address");
         GUI.enabled = wasGuiEnabled;
         GUILayout.EndHorizontal();
@@ -645,7 +653,6 @@ public class HomeDashboardView : MonoBehaviour
 
     private void DrawFullDashboard(InstanceProgressTracker tracker)
     {
-        // Translucent backdrop over the 3D scene and background panels
         GUI.Box(new Rect(0f, 0f, Screen.width, Screen.height), GUIContent.none, backdropStyle);
 
         float width = Mathf.Min(1120f, Screen.width - 48f);
@@ -653,7 +660,9 @@ public class HomeDashboardView : MonoBehaviour
         float left = (Screen.width - width) * 0.5f;
         float top = Mathf.Max(66f, (Screen.height - height) * 0.5f);
 
-        GUI.Box(new Rect(left, top, width, height), GUIContent.none, windowStyle);
+        Rect winRect = new Rect(left, top, width, height);
+        GUI.Box(winRect, GUIContent.none, windowStyle);
+        IndustrialUiTheme.DrawAccentStrip(winRect, IndustrialUiTheme.AccentStudent, 3f);
 
         // Disable underlying dashboard controls while the PLC popup is active to prevent IMGUI click-through
         GUI.enabled = !showPlcConnectionPopup;
@@ -711,7 +720,7 @@ public class HomeDashboardView : MonoBehaviour
         GUILayout.EndHorizontal();
 
         GUILayout.Space(6f);
-        Rect overallBarRect = GUILayoutUtility.GetRect(100f, 14f, GUILayout.ExpandWidth(true));
+        Rect overallBarRect = GUILayoutUtility.GetRect(100f, 12f, GUILayout.ExpandWidth(true));
         DrawProgressBar(overallBarRect, tracker.OverallCompletionPercent / 100f);
 
         GUILayout.Space(6f);
@@ -784,7 +793,7 @@ public class HomeDashboardView : MonoBehaviour
         }
         else
         {
-            if (GUILayout.Button("Confirm Reset?", buttonStyle, GUILayout.Width(135f), GUILayout.Height(30f)))
+            if (GUILayout.Button("Confirm Reset?", IndustrialUiTheme.DangerButton, GUILayout.Width(135f), GUILayout.Height(30f)))
             {
                 tracker.ResetProgress();
                 confirmReset = false;
@@ -803,18 +812,19 @@ public class HomeDashboardView : MonoBehaviour
         GUI.enabled = true;
 
         if (showPlcConnectionPopup)
-            DrawPlcConnectionPopup(new Rect(left, top, width, height));
+            DrawPlcConnectionPopup(winRect);
     }
 
     private void DrawPlcConnectionPopup(Rect dashboardBounds)
     {
-        // Dim the underlying dashboard while the PLC modal is active
         GUI.Box(dashboardBounds, GUIContent.none, modalDimStyle);
 
         float width = Mathf.Min(560f, Mathf.Max(240f, Screen.width - 32f));
         float height = Mathf.Min(540f, Mathf.Max(240f, Screen.height - 32f));
         Rect popup = new Rect((Screen.width - width) * 0.5f, (Screen.height - height) * 0.5f, width, height);
         GUI.Box(popup, GUIContent.none, windowStyle);
+        IndustrialUiTheme.DrawAccentStrip(popup, IndustrialUiTheme.AccentStudent, 3f);
+
         GUILayout.BeginArea(new Rect(popup.x + 22f, popup.y + 18f, popup.width - 44f, popup.height - 36f));
 
         GUILayout.BeginHorizontal();
@@ -900,7 +910,7 @@ public class HomeDashboardView : MonoBehaviour
             }
 
             GUILayout.Label("Instance name (or enter one manually)", sectionHeaderStyle);
-            selectedPlcInstance = GUILayout.TextField(selectedPlcInstance ?? string.Empty, GUILayout.Height(26f));
+            selectedPlcInstance = GUILayout.TextField(selectedPlcInstance ?? string.Empty, searchFieldStyle, GUILayout.Height(28f));
             GUILayout.Space(6f);
 
             GUI.enabled = !string.IsNullOrWhiteSpace(selectedPlcInstance);
@@ -983,99 +993,34 @@ public class HomeDashboardView : MonoBehaviour
 
     private void DrawProgressBar(Rect rect, float normalized)
     {
-        normalized = Mathf.Clamp01(normalized);
-        GUI.Box(rect, GUIContent.none, progressBgStyle);
-        if (normalized > 0.001f)
-        {
-            Rect fillRect = new Rect(rect.x, rect.y, rect.width * normalized, rect.height);
-            GUI.Box(fillRect, GUIContent.none, progressFillStyle);
-        }
+        IndustrialUiTheme.DrawProgressBar(rect, normalized, IndustrialUiTheme.AccentStudent);
     }
 
     private void InitStyles()
     {
+        IndustrialUiTheme.EnsureInitialized();
         if (windowStyle != null) return;
 
-        backdropTex = CreateSolidTexture("Dashboard Backdrop", new Color(0.015f, 0.025f, 0.045f, 0.72f));
         modalDimTex = CreateSolidTexture("Dashboard Modal Dim", new Color(0.01f, 0.018f, 0.032f, 0.64f));
-        windowTex = CreateSolidTexture("Dashboard Window", new Color(0.055f, 0.075f, 0.105f, 0.98f));
-        cardTex = CreateSolidTexture("Dashboard Card", new Color(0.09f, 0.125f, 0.17f, 0.96f));
-        progressBgTex = CreateSolidTexture("Progress Track", new Color(0.16f, 0.21f, 0.28f, 1f));
-        progressFillTex = CreateSolidTexture("Progress Fill", new Color(0.12f, 0.72f, 0.82f, 1f));
-        solvedBadgeTex = CreateSolidTexture("Solved Badge", new Color(0.10f, 0.43f, 0.34f, 1f));
-        activeBadgeTex = CreateSolidTexture("Active Badge", new Color(0.12f, 0.40f, 0.62f, 1f));
+        solvedBadgeTex = CreateSolidTexture("Solved Badge", new Color(0.063f, 0.520f, 0.370f, 1f));
+        activeBadgeTex = CreateSolidTexture("Active Badge", new Color(0.055f, 0.480f, 0.720f, 1f));
 
-        backdropStyle = new GUIStyle(GUI.skin.box) { normal = { background = backdropTex } };
+        backdropStyle = IndustrialUiTheme.Backdrop;
         modalDimStyle = new GUIStyle(GUI.skin.box) { normal = { background = modalDimTex } };
-        windowStyle = new GUIStyle(GUI.skin.box) { normal = { background = windowTex } };
-        cardStyle = new GUIStyle(GUI.skin.box)
-        {
-            normal = { background = cardTex },
-            padding = new RectOffset(12, 12, 10, 10)
-        };
+        windowStyle = IndustrialUiTheme.Window;
+        topBarStyle = IndustrialUiTheme.TopBar;
+        cardStyle = IndustrialUiTheme.Card;
 
-        titleStyle = new GUIStyle(GUI.skin.label)
-        {
-            fontSize = 18,
-            fontStyle = FontStyle.Bold,
-            normal = { textColor = new Color(0.96f, 0.98f, 1f, 1f) }
-        };
-
-        subtitleStyle = new GUIStyle(GUI.skin.label)
-        {
-            fontSize = 11,
-            fontStyle = FontStyle.Bold,
-            normal = { textColor = new Color(0.55f, 0.78f, 0.98f, 1f) }
-        };
-
-        sectionHeaderStyle = new GUIStyle(GUI.skin.label)
-        {
-            fontSize = 13,
-            fontStyle = FontStyle.Bold,
-            normal = { textColor = new Color(0.90f, 0.94f, 0.98f, 1f) }
-        };
-
-        kpiLabelStyle = new GUIStyle(GUI.skin.label)
-        {
-            fontSize = 10,
-            fontStyle = FontStyle.Bold,
-            normal = { textColor = new Color(0.62f, 0.72f, 0.84f, 1f) }
-        };
-
-        kpiValueStyle = new GUIStyle(GUI.skin.label)
-        {
-            fontSize = 18,
-            fontStyle = FontStyle.Bold,
-            normal = { textColor = new Color(0.96f, 0.98f, 1f, 1f) }
-        };
-
-        bodyStyle = new GUIStyle(GUI.skin.label)
-        {
-            richText = true,
-            fontSize = 12,
-            normal = { textColor = new Color(0.92f, 0.94f, 0.96f, 1f) }
-        };
-
-        mutedStyle = new GUIStyle(GUI.skin.label)
-        {
-            fontSize = 11,
-            normal = { textColor = new Color(0.68f, 0.75f, 0.83f, 1f) }
-        };
-
-        buttonStyle = new GUIStyle(GUI.skin.button)
-        {
-            fontSize = 12,
-            fontStyle = FontStyle.Bold
-        };
-
-        primaryButtonStyle = new GUIStyle(GUI.skin.button)
-        {
-            fontSize = 13,
-            fontStyle = FontStyle.Bold
-        };
-
-        progressBgStyle = new GUIStyle(GUI.skin.box) { normal = { background = progressBgTex } };
-        progressFillStyle = new GUIStyle(GUI.skin.box) { normal = { background = progressFillTex } };
+        titleStyle = IndustrialUiTheme.Title;
+        subtitleStyle = IndustrialUiTheme.SectionLabel;
+        sectionHeaderStyle = IndustrialUiTheme.Heading;
+        kpiLabelStyle = IndustrialUiTheme.SectionLabel;
+        kpiValueStyle = IndustrialUiTheme.Title;
+        bodyStyle = IndustrialUiTheme.Body;
+        mutedStyle = IndustrialUiTheme.MutedWrap;
+        buttonStyle = IndustrialUiTheme.ButtonNoWrap;
+        primaryButtonStyle = IndustrialUiTheme.PrimaryButton;
+        searchFieldStyle = IndustrialUiTheme.Field;
 
         solvedBadgeStyle = new GUIStyle(GUI.skin.box)
         {
@@ -1092,21 +1037,16 @@ public class HomeDashboardView : MonoBehaviour
             alignment = TextAnchor.MiddleCenter,
             normal = { background = activeBadgeTex, textColor = Color.white }
         };
-        searchFieldStyle = new GUIStyle(GUI.skin.textField)
-        {
-            fontSize = 13,
-            padding = new RectOffset(10, 10, 6, 6)
-        };
-        tagTitleStyle = new GUIStyle(bodyStyle)
+
+        tagTitleStyle = new GUIStyle(IndustrialUiTheme.BodyBold)
         {
             fontSize = 14,
-            fontStyle = FontStyle.Bold,
             wordWrap = true
         };
-        tagMetadataStyle = new GUIStyle(mutedStyle)
+
+        tagMetadataStyle = new GUIStyle(IndustrialUiTheme.MutedWrap)
         {
-            fontSize = 11,
-            wordWrap = true
+            fontSize = 11
         };
     }
 
@@ -1125,13 +1065,10 @@ public class HomeDashboardView : MonoBehaviour
         IsDashboardOpen = false;
         IsTagBrowserPanelOpen = false;
         IsTagBrowserSearchFocused = false;
-        DesktopSceneNavigation.IsExternalOverlayOpen = false;
-        if (backdropTex != null) Destroy(backdropTex);
+        DesktopSceneNavigation.SetOverlaySource("HomeDashboard", false);
+        DesktopSceneNavigation.SetOverlaySource("TagBrowser", false);
+        DesktopSceneNavigation.SetOverlaySource("TopLeftHud", false);
         if (modalDimTex != null) Destroy(modalDimTex);
-        if (windowTex != null) Destroy(windowTex);
-        if (cardTex != null) Destroy(cardTex);
-        if (progressBgTex != null) Destroy(progressBgTex);
-        if (progressFillTex != null) Destroy(progressFillTex);
         if (solvedBadgeTex != null) Destroy(solvedBadgeTex);
         if (activeBadgeTex != null) Destroy(activeBadgeTex);
     }

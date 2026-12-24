@@ -49,7 +49,8 @@ Unity `.meta` files are asset identity/import metadata; keep them paired with th
 
 ```text
 Unity scene (SampleScene)
-  |-- DesktopSceneNavigation / HomeDashboardView / StartupCheckScreen
+  |-- DesktopSceneNavigation / SessionRoleSelectionView / HomeDashboardView / StartupCheckScreen
+  |      |-- startup role picker and routing (navigation only; no role authorization)
   |      |-- desktop controls, settings, startup readiness, progress dashboard
   |      |-- Run Industry samples the looping Resources/IndustryAnimation clip on ProductionPlantProject
   |      `-- UnityPLCConnectBridge
@@ -107,6 +108,8 @@ The following files are the project-specific application layer. The vendor packa
 | File / main type | Responsibility | Important methods and behavior |
 |---|---|---|
 | `DesktopSceneNavigation.cs` — `DesktopSceneNavigation` | Desktop camera navigation, XR/Desktop mode toggle, camera and placeable-object reset, keyboard/mouse handling, overlays, saved settings, recommended-profile application, and desktop industry-animation playback. | `ToggleXrMode()` switches XR subsystems; `CaptureInitialCameraPose()` / `RestoreInitialCameraPose()` preserve the desktop view; `ResetView()` / `ResetSceneObjects()` reset the camera and movable objects, with `ResetSceneObjects()` stopping and rewinding the plant animation; `PlayIndustryAnimation()` starts or restarts the looping clip using unscaled time. Stable frame-zero corrections apply only to other tracks that need scene alignment; the sample bottles, washer crates, and pallet/offloading tracks retain their Blender-authored coordinates and endpoints. |
+| `SessionRoleSelectionView.cs` — `SessionRoleSelectionView`, `SessionRole` | Displays the startup role picker and routes Student/Educator to monitoring panels or Professional/Enterprise/Developer to clearly labeled preview workspaces. Role selection is navigation only, not authentication or permission enforcement. | `ShowRolePicker()`, role-specific routes in `SelectRole(...)`, `DrawRoleWorkspace()`. |
+| `SessionRoleSelectionView.cs` — `SessionRoleSelectionView`, `SessionRole` | Displays the startup role picker and routes Student/Educator to monitoring panels or Professional/Enterprise/Developer to clearly labeled preview workspaces. Role selection is navigation only, not authentication or permission enforcement. | `ShowRolePicker()`, role-specific routes in `SelectRole(...)`, `DrawRoleWorkspace()`. |
 | `HomeDashboardView.cs` — `HomeDashboardView` | Dashboard visibility, progress/KPI display, level rows, and PLC connection popup. | `ToggleDashboard()`, `SetDashboardOpen(...)`, `OnGUI()` and its draw helpers, `RefreshPlcInstanceChoices()`. |
 | `InstanceProgressTracker.cs` — `InstanceProgressTracker` | Singleton session/level progress service and persistent save data. `LevelDefinition`, `LevelProgressRecord`, and `InstanceSaveData` are its data models. | `GetLevel(...)`, `AdvanceStep(...)`, `AdvanceCurrentLevelStep(...)`, `CompleteLevel(...)`, `RecordMistake(...)`, `SelectActiveLevel(...)`, `ResetProgress()`, `SaveProgress()`, `FormatDuration(...)`. |
 | `ScenePlacementManager.cs` — `ScenePlacementManager` | Finds scene placeable objects and coordinates restoring their initial positions. | `PrepareBottleObjects()`, `RefreshPlaceableObjects()`, `ResetPlaceableObjects()`; a loaded-scene callback supports scene initialization. |
